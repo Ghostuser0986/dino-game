@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dino Runner JS</title>
+    <style>
+        body { background: #eee; display: flex; justify-content: center; }
+        canvas { background: white; margin-top: 40px; border: 2px solid black; }
+    </style>
+</head>
+<body>
+
+<canvas id="game" width="900" height="300"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const WIDTH = 900;
+const HEIGHT = 300;
+const GROUND_Y = 230;
+
+let lastTime = 0;
+
+// Dino
+class Dino {
+    constructor() {
+        this.x = 60;
+        this.width = 44;
+        this.height = 44;
+        this.y = GROUND_Y - this.height;
+        this.vy = 0;
+        this.onGround = true;
+        this.ducking = false;
+    }
+
+    update(dt, keys) {
+        // Duck
+        if (keys["ArrowDown"]) {
+            if (this.onGround) {
+                this.ducking = true;
+                this.height = 24;
+            }
+        } else {
+            if (this.ducking) {
+                this.ducking = false;
+                this.height = 44;
+            }
+        }
+
+        // Jump
+        if ((keys[" "] || keys["ArrowUp"]) && this.onGround) {
+            this.vy = -850;
+            this.onGround = false;
+        }
+
+        // Gravity
+        this.vy += 2000 * dt;
+        this.y += this.vy * dt;
+
+        // Ground collision
+        let groundLevel = GROUND_Y - this.height;
+        if (this.y >= groundLevel) {
+            this.y = groundLevel;
+            this.vy = 0;
+            this.onGround = true;
+        }
+    }
+
+    draw() {
+        ctx.fillStyle = "#2d2d2d";
+        ctx.fillRect(this.x, this.y, this.width, this.height);
+
+        // Eye
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(this.x + 30, this.y + (this.ducking ? 6 : 10), 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "black";
+        ctx.beginPath();
+        ctx.arc(this.x + 30, this.y + (this.ducking ? 6 : 10), 1, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    get rect() {
+        return { x: this.x, y: this.y, w: this.width, h: this.height };
+    }
+}
+
+// Obstacles
+class Obstacle {
+    constructor(kind, speed) {
+        this.kind = kind;
+        this.speed = speed;
+
+        if (kind === "cactus_small") {
+            this.w = 10; this.h = 30;
+            this.y = GROUND_Y - this.h;
+        } else if (kind === "cactus_big") {
+            this.w = 20; this.h = 46;
+            this.y = GROUND_Y - this.h;
+        } else if (kind === "bird") {
+            this.w = 28; this.h = 20;
+            this.y = GROUND_Y - 44 - (Math.random() < 0.5 ? 60 : 30);
+        }
+
+        this.x = WIDTH + 20;
+    }
+
+    update(dt, speed) {
+        this.x -= speed * dt;
+    }
+
+    draw() {
+        ctx.fillStyle = "#287828";
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+
+        if (this.kind === "bird") {
+            ctx.fillRect(this.x + 4, this.y - 6, 12, 6);
+        }
+    }
+
+    get rect() {
+        return { x: this.x, y: this.y, w: this.w, h: this.h };
+    }
+}
+
+// Game
+class Game {
+    constructor() {
+        this.dino = new Dino();
+        this.obstacles = [];
+        this.spawnTimer = 0;
+        this.nextSpawn = 400;
+        this.score = 0;
+        this.highscore = 0;
+        this.speed = 420;
+        this.alive = true;
+        this.keys = {};
+    }
+
+    spawnObstacle() {
+        const kinds = ["cactus_small", "cactus_big", "cactus_small", "bird"];
+        const kind = kinds[Math.floor(Math.random() * kinds.length)];
+        this.obstacles.push(new Obstacle(kind, this.speed));
+        this.nextSpawn = 300 + Math.random() * 400;
+    }
+
+    update(dt) {
+        if (!this.alive) return;
+
+        this.score += dt * 60;
+        this.speed = 500 + Math.floor(this.score / 100) * 12;
+
+        this.dino.update(dt, this.keys);
+
+        this.spawnTimer += this.speed * dt;
+        if (this.spawnTimer >= this.nextSpawn) {
+            this.spawnObstacle();
+            this.spawnTimer = 0;
+        }
+
+        this.obstacles.forEach(o => o.update(dt, this.speed));
+        this.obstacles = this.obstacles.filter(o => o.x + o.w > -50);
+
+        // Collision
+        for (let o of this.obstacles) {
+            if (this.collide(this.dino.rect, o.rect)) {
+                this.alive = false;
+                this.highscore = Math.max(this.highscore, Math.floor(this.score));
+            }
+        }
+    }
+
+    collide(a, b) {
+        return (
+            a.x < b.x + b.w &&
+            a.x + a.w > b.x &&
+            a.y < b.y + b.h &&
+            a.y + a.h > b.y
+        );
+    }
+
+    drawGround() {
+        ctx.strokeStyle = "#535353";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, GROUND_Y);
+        ctx.lineTo(WIDTH, GROUND_Y);
+        ctx.stroke();
+    }
+
+    render() {
+        ctx.fillStyle = "#f7f7f7";
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        this.drawGround();
+
+        this.obstacles.forEach(o => o.draw());
+        this.dino.draw();
+
+        ctx.fillStyle = "#555";
+        ctx.font = "18px Verdana";
+        ctx.fillText("SCORE: " + Math.floor(this.score), WIDTH - 170, 20);
+        ctx.fillText("HIGH: " + this.highscore, WIDTH - 170, 40);
+
+        if (!this.alive) {
+            ctx.fillStyle = "#aa2222";
+            ctx.font = "32px Verdana";
+            ctx.fillText("GAME OVER", WIDTH / 2 - 100, HEIGHT / 2 - 20);
+
+            ctx.font = "18px Verdana";
+            ctx.fillText("Press R to restart", WIDTH / 2 - 80, HEIGHT / 2 + 10);
+        }
+    }
+}
+
+const game = new Game();
+
+document.addEventListener("keydown", e => {
+    game.keys[e.key] = true;
+
+    if (!game.alive && e.key === "r") {
+        Object.assign(game, new Game());
+    }
+});
+
+document.addEventListener("keyup", e => {
+    game.keys[e.key] = false;
+});
+
+function loop(timestamp) {
+    let dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+
+    game.update(dt);
+    game.render();
+
+    requestAnimationFrame(loop);
+}
+
+requestAnimationFrame(loop);
+</script>
+
+</body>
+</html>
